@@ -1,0 +1,23 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Nieuwsbot</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#777;--up:#1a9e5c;--down:#d6382f;--line:#e4e4e4}
+@media(prefers-color-scheme:dark){:root{--bg:#16181b;--fg:#eee;--mut:#999;--line:#2c2f33}}
+body{font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:820px;margin:24px auto;padding:0 16px}
+.chart{display:flex;gap:6px;align-items:flex-end;height:200px;border-bottom:1px solid var(--line)}
+.col{flex:1;text-align:center;font-size:11px;color:var(--mut)}
+.stack{height:170px;display:flex;flex-direction:column;justify-content:flex-end}
+.b{width:100%} .up{background:var(--up)} .down{background:var(--down)}
+table{width:100%;border-collapse:collapse;margin-top:24px} td{padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+.hrow{display:flex;align-items:center;gap:2px;margin:4px 0} .hl{width:90px;font-weight:600}
+.hb{height:16px;display:inline-block} .hn{margin-left:8px;color:var(--mut);font-size:12px}
+a{color:inherit} small{color:var(--mut)} .stijgt{color:var(--up)} .daalt{color:var(--down)}
+</style></head><body>
+<h2>Belangrijk nieuws per dag</h2>
+<p><span class="stijgt">■ kan koers laten stijgen</span> &nbsp; <span class="daalt">■ kan koers laten dalen</span> (onder elke dag: stijgend/dalend)</p>
+<div class="chart"><div class="col"><div class="stack"><div class="b up" style="height:100.0%" title="5 stijgend"></div><div class="b down" style="height:0.0%" title="0 dalend"></div></div><div class="lbl">12-01</div><div class="n">5/0</div></div></div>
+<h2>Belangrijk nieuws per coin / categorie</h2>
+<div><p>Nog geen data.</p></div>
+<h2>Laatste meldingen</h2><table><tr><td>Nog geen belangrijk nieuws.</td></tr></table>
+<p><small>Bijgewerkt 01-12-2026 20:14 UTC. Dit is geen financieel advies.</small></p>
+</body></html>
