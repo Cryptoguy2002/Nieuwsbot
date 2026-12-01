@@ -1,0 +1,50 @@
+name: Nieuwsbot
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"      # elke 5 minuten (GitHub kan een run enkele minuten uitstellen)
+  workflow_dispatch:            # handmatig starten via de knop "Run workflow"
+    inputs:
+      test:
+        description: "Stuur alleen een testmelding"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nieuwsbot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      STATE_FILE: data/state.json
+      DASHBOARD: docs/index.html
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Testmelding
+        if: ${{ inputs.test }}
+        run: python3 nieuwsbot.py --test
+
+      - name: Nieuws checken
+        if: ${{ !inputs.test }}
+        run: python3 nieuwsbot.py --once
+
+      - name: Geheugen en dashboard opslaan
+        if: ${{ !inputs.test }}
+        run: |
+          git config user.name "nieuwsbot"
+          git config user.email "nieuwsbot@users.noreply.github.com"
+          git add data docs
+          if ! git diff --cached --quiet; then
+            git commit -m "update"
+            git pull --rebase
+            git push
+          fi
