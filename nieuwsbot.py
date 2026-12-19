@@ -35,6 +35,7 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 MIN_SCORE = 6          # alleen berichten met minstens deze score worden gemeld (0-10)
 POLL_SECONDS = 300     # elke 5 minuten checken
 MAX_AGE_HOURS = 6      # negeer berichten ouder dan dit
+SIGNAL_ONLY_BULLISH = True  # slimme-geld-signalen (★) alleen melden als ze op stijging wijzen
 
 # ---- Claude-beoordeling (optioneel, maar aanbevolen) -------------------------
 # Met een API-key leest Claude elk belangrijk bericht en beoordeelt score, richting
@@ -48,7 +49,18 @@ USE_CLAUDE = True                    # zet op False om Claude uit te zetten
 CLAUDE_MODEL = "claude-haiku-5-5"    # snel en goedkoop; "claude-sonnet-5-5" is nauwkeuriger
 MAX_CLAUDE_CALLS_PER_RUN = 40        # veiligheidslimiet op kosten per check
 
+def gn(query):
+    return ("https://news.google.com/rss/search?q=" + urllib.parse.quote(query) +
+            "&hl=en-US&gl=US&ceid=US:en")
+
+
 FEEDS = {
+    # --- Slimme-geld-signalen: alleen openbare informatie (aankopen door bestuurders, whales, ETF-instroom)
+    "Signaal: insider-aankopen": gn('"insider buying" OR "insider purchase" OR "CEO buys shares" OR "director buys shares" when:1d'),
+    "Signaal: activisten/13D": gn('"13D" OR "activist investor" stake when:1d'),
+    "Signaal: whales (crypto)": gn('crypto whale accumulation OR "exchange outflows" when:1d'),
+    "Signaal: ETF-instroom (crypto)": gn('"ETF inflows" bitcoin OR ethereum OR solana OR XRP when:1d'),
+    # --- Gewoon nieuws
     "CoinDesk": "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "Cointelegraph": "https://cointelegraph.com/rss",
     "Decrypt": "https://decrypt.co/feed",
@@ -68,16 +80,16 @@ IMPACT = [
     ("etf", 3), ("sec ", 3), ("hack", 4), ("exploit", 3), ("stolen", 3), ("bankrupt", 4),
     ("halving", 3), ("regulation", 2), ("ban", 2), ("approval", 3), ("approves", 3),
     ("bitcoin", 1), ("ethereum", 1), ("liquidation", 3), ("stablecoin", 2), ("delist", 3),
-    ("whale", 2), ("partner", 3), ("listing", 4), ("lists ", 4), ("mainnet", 3), ("jumps", 2), ("all-time high", 4), ("record high", 3), ("crash", 4),
+    ("whale", 2), ("insider buying", 5), ("insider purchase", 5), ("buys shares", 3), ("bought shares", 3), ("13d", 3), ("activist", 3), ("accumulat", 3), ("exchange outflow", 3), ("inflows", 3), ("token unlock", 3), ("partner", 3), ("listing", 4), ("lists ", 4), ("mainnet", 3), ("jumps", 2), ("all-time high", 4), ("record high", 3), ("crash", 4),
     # aandelen
     ("earnings", 3), ("guidance", 3), ("beats", 2), ("misses", 2), ("downgrade", 3),
     ("upgrade", 3), ("merger", 3), ("acquisition", 3), ("buyback", 2), ("layoffs", 2),
     ("investigation", 3), ("lawsuit", 2), ("bankruptcy", 4), ("ipo", 2), ("stock split", 3),
     ("plunge", 4), ("surge", 3), ("soar", 3), ("tumble", 3), ("slump", 3), ("rally", 3),
 ]
-BULLISH = ["approve", "approval", "rate cut", "surge", "soar", "rally", "record high", "all-time high",
+BULLISH = ["insider buying", "insider purchase", "buys shares", "bought shares", "accumulat", "exchange outflow", "inflows", "stake", "approve", "approval", "rate cut", "surge", "soar", "rally", "record high", "all-time high",
            "beats", "upgrade", "buyback", "inflow", "adopt", "partnership", "jumps", "gains", "rises"]
-BEARISH = ["hack", "exploit", "stolen", "ban", "lawsuit", "investigation", "bankrupt", "crash", "plunge",
+BEARISH = ["insider selling", "token unlock", "exchange inflow", "hack", "exploit", "stolen", "ban", "lawsuit", "investigation", "bankrupt", "crash", "plunge",
            "tumble", "slump", "misses", "downgrade", "rate hike", "recession", "outflow", "delist",
            "layoffs", "sanction", "tariff", "falls", "drops", "liquidation"]
 
@@ -99,7 +111,7 @@ COINS = {
 }
 COIN_RE = {t: re.compile("|".join(p)) for t, p in COINS.items()}
 
-CRYPTO_SOURCES = {"CoinDesk", "Cointelegraph", "Decrypt"}
+CRYPTO_SOURCES = {"CoinDesk", "Cointelegraph", "Decrypt", "Signaal: whales (crypto)", "Signaal: ETF-instroom (crypto)"}
 CRYPTO_WORDS = re.compile(r"crypto|token|altcoin|blockchain|defi|stablecoin|memecoin|airdrop|\bcoin\b", re.I)
 
 # Nieuws dat de hele cryptomarkt raakt telt ook mee, ook zonder coin-naam.
@@ -110,6 +122,20 @@ CATALYST = re.compile(r"listing on (?:coinbase|binance|robinhood|upbit|kraken)|l
                       r"spot etf (?:filing|application)|etf filing|mainnet (?:launch|live)|major partnership|"
                       r"partners? with (?:visa|mastercard|blackrock|google|microsoft|swift|jpmorgan)|"
                       r"token burn|buyback program|treasury (?:purchase|strategy)", re.I)
+
+
+# Openbare "slimme geld"-signalen: bestuurders die aandelen KOPEN, activistische belangen,
+# whale-accumulatie en ETF-instroom. Dit is geen verboden voorkennis: het staat in openbare meldingen.
+SIGNAL_RE = re.compile(
+    r"insider (?:buying|purchase|buy)|(?:ceo|cfo|director|chairman|insiders?) (?:buys|bought|purchases?|acquires?)|"
+    r"buys? .{0,20}shares|\b13d\b|activist|takes? .{0,15}stake|whale|accumulat|exchange outflows?|"
+    r"etf inflows?|net inflows?", re.I)
+
+
+# Bestuurder koopt zelf aandelen: sterkste openbare signaal, meestal positief.
+INSIDER_BUY_RE = re.compile(
+    r"(?:ceo|cfo|coo|director|chairman|president|executive|insiders?|founder)\b.{0,40}\b(?:buys|bought|purchases?|purchased|acquires?|acquired)\b|insider (?:buying|purchases?)",
+    re.I)
 
 
 def detect_coins(text):
@@ -203,9 +229,13 @@ def score_claude(item, coins, crypto):
         f"Mijn crypto-lijst: {', '.join(COINS)}. Van crypto volg ik ALLEEN die coins, of een andere coin "
         "met een concrete, geloofwaardige katalysator (grote exchange-listing, ETF-aanvraag, mainnet-lancering, "
         "serieuze partnerij). Geen hype, geen opinie, geen prijsvoorspellingen van influencers.\n"
+        "Let extra op openbare slimme-geld-signalen: bestuurders die met eigen geld aandelen KOPEN (geen verkopen, "
+        "geen optie-uitoefening of beloningsaandelen), activistische belangen (13D), whale-accumulatie of "
+        "exchange-outflows, en ETF-instroom. Anonieme tips, geruchten, 'lekken' en onbevestigde social-mediaposts "
+        "krijgen een lage score (pump-and-dump-risico) en signaal=false.\n"
         "Geef ALLEEN JSON: "
         '{"score": 0-10, "richting": "stijgt"|"daalt"|"neutraal", "reden": "max 15 woorden in het Nederlands", '
-        '"relevant": true|false, "potentieel": true|false}. '
+        '"relevant": true|false, "potentieel": true|false, "signaal": true|false}. '
         "relevant=false als het crypto-nieuws niet over mijn lijst gaat, niet de hele cryptomarkt raakt en geen "
         "echte katalysator heeft. potentieel=true alleen voor een coin BUITEN mijn lijst met echte katalysator. "
         "Score 8-10 = groot marktnieuws, 5-7 = relevant, 0-4 = ruis of herhaling.\n\n"
@@ -238,6 +268,12 @@ def assess(item):
         return None
 
     score, direction, _ = score_keywords(item)
+    signal = bool(SIGNAL_RE.search(text))
+    if signal:
+        score = min(10, score + 2)
+        if INSIDER_BUY_RE.search(text) and direction != "daalt":
+            direction = "stijgt"
+            score = max(score, 6)
     reden = ""
     if crypto and not coins and not marketwide:
         tag = "POTENTIEEL"
@@ -256,13 +292,14 @@ def assess(item):
             score = int(j["score"])
             direction = d if d in ("stijgt", "daalt", "neutraal") else "neutraal"
             reden = j.get("reden", "")
+            signal = bool(j.get("signaal", signal))
             if crypto and not coins and not marketwide and not j.get("potentieel"):
                 return None
             if crypto and not coins and not j.get("relevant", True) and not j.get("potentieel"):
                 return None
         except Exception as e:
             print("  Claude-beoordeling mislukt, trefwoorden gebruikt:", e)
-    return {"score": score, "richting": direction, "reden": reden, "tag": tag}
+    return {"score": score, "richting": direction, "reden": reden, "tag": tag, "signaal": signal}
 
 
 # ------------------------------------------------------------------ MELDEN
@@ -347,7 +384,7 @@ def write_dashboard(state):
         rows += (f'<tr><td>{html.escape(e["time"][5:16].replace("T", " "))}</td>'
                  f'<td class="{e["richting"]}">{arrow}</td><td>{e["score"]}</td>'
                  f'<td><a href="{html.escape(e["link"])}">{html.escape(e["title"])}</a>'
-                 f'<br><small>{html.escape(e.get("tag", ""))} &middot; {html.escape(e["source"])} {html.escape(e.get("reden", ""))}</small></td></tr>')
+                 f'<br><small>{"★ signaal &middot; " if e.get("signaal") else ""}{html.escape(e.get("tag", ""))} &middot; {html.escape(e["source"])} {html.escape(e.get("reden", ""))}</small></td></tr>')
     page = f"""<!doctype html><html lang="nl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Nieuwsbot</title>
 <style>
@@ -402,14 +439,16 @@ def run_once(state, first_run=False):
             res = assess(it)
             if res is None:
                 continue
-            score, direction, reden, tag = res["score"], res["richting"], res["reden"], res["tag"]
+            score, direction, reden, tag, signaal = res["score"], res["richting"], res["reden"], res["tag"], res["signaal"]
             state["log"].append({"time": now.strftime("%Y-%m-%dT%H:%M"), "source": source,
                                  "title": it["title"], "link": it["link"], "score": score,
-                                 "richting": direction, "reden": reden, "tag": tag})
+                                 "richting": direction, "reden": reden, "tag": tag, "signaal": signaal})
+            if signaal and SIGNAL_ONLY_BULLISH and direction != "stijgt":
+                continue
             if score >= MIN_SCORE and not first_run:
                 icon = {"stijgt": "▲", "daalt": "▼", "neutraal": "●"}[direction]
                 print(f"{icon} [{score}/10] {tag} | {source}: {it['title']}")
-                notify(f"{icon} {tag} {score}/10", it["title"] + (f"\n{reden}" if reden else "") + f"\n({source})",
+                notify(f"{icon} {'★ ' if signaal else ''}{tag} {score}/10", it["title"] + (f"\n{reden}" if reden else "") + f"\n({source})",
                        it["link"], urgent=score >= 8)
                 new_alerts += 1
     if changed or not os.path.exists(STATE_FILE):
